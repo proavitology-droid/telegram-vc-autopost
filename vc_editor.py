@@ -174,7 +174,7 @@ def paste_photo(tab, title, url):
                    && img.getClientRects().length > 0)''', arg=before, timeout=16000)
 
 
-def edit_post(post, storage_state, before_publish=None, resume_draft=None):
+def edit_post(post, storage_state, before_publish=None, resume_draft=None, repair_draft=False):
     """Save a draft or publish it after persisting the retry marker."""
     with sync_playwright() as p:
         browser = launch(p.chromium)
@@ -205,7 +205,23 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
                 raise RuntimeError(f'Вход подтверждён, но редактор vc.ru не открылся. Страница: {address.path} (режим {modal}).') from None
         confirm_blog(tab)
 
-        if not resume_draft:
+        if repair_draft and resume_draft:
+            source = tab.get_by_role('link', name='Оригинал в Telegram')
+            expect(source.first).to_have_attribute('href', post.source)
+            redactor = tab.locator('.editor .ce-redactor:visible')
+            blocks = redactor.locator(':scope > .ce-block')
+            count = blocks.count()
+            if count < 2:
+                raise RuntimeError('В черновике не найдены блоки для замены вёрстки.')
+            redactor.locator('.editor-text-tool:visible').first.click()
+            tab.keyboard.press('Control+a')
+            if redactor.locator('.ce-block--selected').count() < count:
+                tab.keyboard.press('Control+a')
+            expect(redactor.locator('.ce-block--selected')).to_have_count(count)
+            tab.keyboard.press('Backspace')
+            expect(source).to_have_count(0)
+
+        if not resume_draft or repair_draft:
             fields = tab.locator(EDITABLE_FIELDS)
             title = tab.locator(TITLE_FIELDS).filter(visible=True)
             body = fields.first
@@ -244,7 +260,7 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
 
         tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
         before_publish(draft_link(tab.url))
-        publish.click()
+        publish.press('Enter')
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
             confirmation.wait_for(state='visible', timeout=3500)

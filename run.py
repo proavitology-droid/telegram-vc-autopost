@@ -68,10 +68,10 @@ def run(mode):
             if url:
                 record_publication(state, pending['id'], url)
                 return
-            if mode != 'retry_pending':
+            if mode not in {'retry_pending', 'repair_pending'}:
                 raise RuntimeError(f'Проверьте в блоге запись Telegram #{pending["id"]} перед повтором.')
             resume_draft = pending.get('draft_url')
-        elif mode == 'retry_pending':
+        elif mode in {'retry_pending', 'repair_pending'}:
             raise RuntimeError('Нет публикации, ожидающей подтверждения.')
         posts = since(state['cursor'])
         if publish_from:
@@ -115,12 +115,13 @@ def run(mode):
             state['pending'] = pending
             save_state(state)
 
-    url = edit_post(post, storage_state, before_publish=before_publish, resume_draft=resume_draft)
+    url = edit_post(post, storage_state, before_publish=before_publish, resume_draft=resume_draft,
+                    repair_draft=mode == 'repair_pending')
     record_publication(state, post.id, url)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['check', 'initialize', 'draft', 'publish', 'retry_pending'])
+    parser.add_argument('mode', choices=['check', 'initialize', 'draft', 'publish', 'retry_pending', 'repair_pending'])
     arguments = parser.parse_args()
     run(arguments.mode)
