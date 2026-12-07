@@ -129,14 +129,22 @@ def paste_text(context, tab, target, post):
         raise RuntimeError('Редактор не перенёс весь текст ожидаемой записи.')
 
 
-def paste_photo(tab, url):
+def paste_photo(tab, title, url):
     mime, image = download(url, limit=10_000_000, timeout=8)
     if mime not in {'image/jpeg', 'image/png', 'image/webp'}:
         raise RuntimeError('Telegram вернул неподдерживаемый формат изображения.')
     link = tab.get_by_text('Оригинал в Telegram', exact=True).first
-    link.evaluate('''element => {
+    link.evaluate('''(element, title) => {
         const block = element.closest('[contenteditable="true"]');
         if (!block) throw new Error('Не найден редактируемый блок.');
+        const previous = document.querySelector('[data-autopost-editor]');
+        previous?.removeAttribute('data-autopost-editor');
+        let editor = block;
+        while (editor && !editor.contains(title)) editor = editor.parentElement;
+        if (!editor || editor === document.body || editor === document.documentElement) {
+            throw new Error('Не удалось определить область редактора для проверки фото.');
+        }
+        editor.setAttribute('data-autopost-editor', '');
         const range = document.createRange();
         range.selectNodeContents(block);
         range.collapse(false);
@@ -144,7 +152,7 @@ def paste_photo(tab, url):
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-    }''')
+    }''', title.element_handle())
     tab.keyboard.press('Enter')
     tab.evaluate('''async ({mime, encoded}) => {
         const image = new Image();
@@ -157,12 +165,13 @@ def paste_photo(tab, url):
         const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
         await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
     }''', {'mime': mime, 'encoded': base64.b64encode(image).decode('ascii')})
-    image_selector = 'img[src*="leonardo.osnova.io"], img[src*="leonardo.osnova"]'
-    images = tab.locator(image_selector)
-    before = images.count()
+    images = tab.locator('[data-autopost-editor] img[src*="leonardo.osnova"]')
+    before = images.evaluate_all('elements => elements.map(img => img.src)')
     tab.keyboard.press('Control+v')
-    expect(images).to_have_count(before + 1, timeout=12000)
-    expect(images.nth(before)).to_be_visible(timeout=5000)
+    tab.wait_for_function('''before => Array.from(document.querySelectorAll(
+        '[data-autopost-editor] img[src*="leonardo.osnova"]'
+    )).some(img => !before.includes(img.src) && img.complete && img.naturalWidth > 0
+                   && img.getClientRects().length > 0)''', arg=before, timeout=16000)
 
 
 def edit_post(post, storage_state, before_publish=None):
@@ -209,7 +218,7 @@ def edit_post(post, storage_state, before_publish=None):
             title.press('Enter')
         paste_text(context, tab, body, post)
         for photo in reversed(post.photos):
-            paste_photo(tab, photo)
+            paste_photo(tab, title, photo)
         source = tab.get_by_role('link', name='Оригинал в Telegram')
         expect(source.first).to_have_attribute('href', post.source)
 
