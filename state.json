@@ -1,9 +1,9 @@
 {
-  "cursor": 619,
-  "pending": {
-    "id": 621,
-    "title": "Чему вы научитесь на курсе. Часть 3",
-    "draft_url": "https://vc.ru/?modal=editor&action=edit&id=3303304"
-  },
-  "publish_from": "2026-12-06T00:00:00+04:00"
+  "cursor": 621,
+  "pending": null,
+  "publish_from": "2026-12-06T00:00:00+04:00",
+  "last_publication": {
+    "telegram_id": 621,
+    "vc_url": "https://vc.ru/id795193/3303304-chemu-vy-nauchites-na-kurse-chast-3"
+  }
 }
