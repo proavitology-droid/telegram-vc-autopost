@@ -13,6 +13,7 @@ on:
           - initialize
           - publish
           - retry_pending
+          - inspect_pending
   schedule:
     - cron: '17 * * * *'
 
@@ -38,9 +39,13 @@ jobs:
       - name: Read Telegram and update the queue
         if: github.event_name == 'workflow_dispatch' || hashFiles('state.json') != ''
         env:
-          VC_STORAGE_STATE: ${{ (inputs.mode == 'draft' || inputs.mode == 'publish' || inputs.mode == 'retry_pending' || github.event_name == 'schedule') && secrets.VC_STORAGE_STATE || '' }}
+          VC_STORAGE_STATE: ${{ (inputs.mode == 'draft' || inputs.mode == 'publish' || inputs.mode == 'retry_pending' || inputs.mode == 'inspect_pending' || github.event_name == 'schedule') && secrets.VC_STORAGE_STATE || '' }}
           MODE: ${{ github.event_name == 'schedule' && 'publish' || inputs.mode }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ "$MODE" = inspect_pending ]; then
+            "$RUNNER_TEMP/vc-env/bin/python" inspect_draft.py
+            exit
+          fi
           "$RUNNER_TEMP/vc-env/bin/python" run.py "$MODE"
