@@ -1,6 +1,7 @@
 """Use the normal vc.ru editor and verify the destination before publishing."""
 
 import base64
+import html
 import json
 import os
 import re
@@ -112,14 +113,19 @@ def confirm_blog(tab):
     raise RuntimeError('В редакторе не удалось подтвердить блог «ОтЧАЙный Авитолог».')
 
 
-def paste_text(context, tab, target, post):
+def paste_text(context, tab, target, post, include_heading=False):
     context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=BASE)
+    markup = post.markup
+    plain = f'{post.text}\n\nОригинал в Telegram: {post.source}'
+    if include_heading:
+        markup = f'<h2>{html.escape(post.title)}</h2>{markup}'
+        plain = f'{post.title}\n\n{plain}'
     tab.evaluate('''async ({markup, text}) => {
         await navigator.clipboard.write([new ClipboardItem({
             'text/html': new Blob([markup], {type: 'text/html'}),
             'text/plain': new Blob([text], {type: 'text/plain'})
         })]);
-    }''', {'markup': post.markup, 'text': f'{post.text}\n\nОригинал в Telegram: {post.source}'})
+    }''', {'markup': markup, 'text': plain})
     target.click()
     tab.keyboard.press('Control+v')
     expect(tab.get_by_text('Оригинал в Telegram', exact=True).first).to_be_visible(timeout=7000)
@@ -207,21 +213,28 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None, repai
 
         if repair_draft and resume_draft:
             source = tab.get_by_role('link', name='Оригинал в Telegram')
-            expect(source.first).to_have_attribute('href', post.source)
             redactor = tab.locator('.editor .ce-redactor:visible')
             blocks = redactor.locator(':scope > .ce-block')
             count = blocks.count()
-            if count < 2:
-                raise RuntimeError('В черновике не найдены блоки для замены вёрстки.')
-            redactor.locator('.editor-text-tool:visible').first.click()
-            tab.keyboard.press('Control+a')
-            if redactor.locator('.ce-block--selected').count() < count:
+            if source.count():
+                expect(source.first).to_have_attribute('href', post.source)
+                redactor.locator('.editor-text-tool:visible').first.click()
                 tab.keyboard.press('Control+a')
-            expect(redactor.locator('.ce-block--selected')).to_have_count(count)
-            tab.keyboard.press('Backspace')
-            expect(source).to_have_count(0)
-
-        if not resume_draft or repair_draft:
+                if redactor.locator('.ce-block--selected').count() < count:
+                    tab.keyboard.press('Control+a')
+                expect(redactor.locator('.ce-block--selected')).to_have_count(count)
+                tab.keyboard.press('Backspace')
+                expect(source).to_have_count(0)
+            elif letters_and_digits(redactor.inner_text()):
+                raise RuntimeError('Черновик изменился, и в нём больше нет ссылки на исходный пост.')
+            paste_text(context, tab, redactor.locator('.editor-text-tool:visible').first, post, include_heading=True)
+            title = redactor.locator('.editor-header-tool [contenteditable="true"]').first
+            expect(title).to_have_text(post.title)
+            if post.id == 621 and blocks.count() < 8:
+                raise RuntimeError('Редактор объединил абзацы. Публикация ожидает проверки вёрстки.')
+            for photo in reversed(post.photos):
+                paste_photo(tab, title, photo)
+        elif not resume_draft:
             fields = tab.locator(EDITABLE_FIELDS)
             title = tab.locator(TITLE_FIELDS).filter(visible=True)
             body = fields.first
