@@ -272,8 +272,21 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None, repai
             return saved_draft
 
         tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
+        if resume_draft and not repair_draft and post.id == 621:
+            redactor = tab.locator('.editor .ce-redactor:visible')
+            expect(redactor.locator('.editor-header-tool [contenteditable="true"]').first).to_have_text(post.title)
+            if redactor.locator(':scope > .ce-block').count() < 8:
+                raise RuntimeError('В сохранённом черновике не подтвердилась новая вёрстка.')
+            expect(redactor.locator('img[src*="leonardo.osnova"]').first).to_be_visible()
         before_publish(draft_link(tab.url))
-        publish.press('Enter')
+        def confirm_native_publication(dialog):
+            if dialog.type == 'confirm' and compact(dialog.message) == 'Опубликовать пост?':
+                dialog.accept()
+            else:
+                dialog.dismiss()
+
+        tab.on('dialog', confirm_native_publication)
+        publish.click()
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
             confirmation.wait_for(state='visible', timeout=3500)
