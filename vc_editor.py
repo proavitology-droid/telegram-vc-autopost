@@ -33,6 +33,14 @@ def launch(browser_type, *, headed=False):
     return browser_type.launch(headless=not headed, **options)
 
 
+def is_signed_in(tab):
+    response = tab.goto(f'{BASE}/settings', wait_until='domcontentloaded', timeout=16000)
+    address = urlsplit(tab.url)
+    return (response is not None and response.ok and address.hostname == 'vc.ru'
+            and (address.path == '/settings' or address.path.startswith('/settings/'))
+            and 'auth' not in parse_qs(address.query).get('modal', ()))
+
+
 def check_editor():
     with sync_playwright() as p:
         browser = launch(p.chromium)
@@ -165,12 +173,25 @@ def edit_post(post, storage_state, before_publish=None):
         tab = context.new_page()
         tab.set_default_timeout(9000)
         tab.goto(EDITOR, wait_until='domcontentloaded', timeout=16000)
+        editor_fields = f'{TITLE_FIELDS}, {EDITABLE_FIELDS}'
         try:
-            tab.wait_for_selector(f'{TITLE_FIELDS}, [contenteditable="true"]', timeout=10000)
+            tab.wait_for_selector(editor_fields, timeout=10000)
         except BrowserTimeout:
-            if 'modal=auth' in tab.url:
-                raise RuntimeError('Сессия vc.ru истекла. Нужно снова войти в аккаунт.') from None
-            raise RuntimeError('Редактор vc.ru не показал поля публикации.') from None
+            account = context.new_page()
+            signed_in = is_signed_in(account)
+            account.close()
+            if not signed_in:
+                raise RuntimeError('vc.ru не пропустил сервер в настройки аккаунта. Нужно обновить сессию входа.') from None
+            tab.goto(BASE, wait_until='domcontentloaded', timeout=16000)
+            write = tab.get_by_text('Написать', exact=True).filter(visible=True)
+            try:
+                write.first.click(timeout=6000)
+                tab.wait_for_selector(editor_fields, timeout=10000)
+            except BrowserTimeout:
+                address = urlsplit(tab.url)
+                modal = parse_qs(address.query).get('modal', [''])[0]
+                modal = modal if modal in {'auth', 'editor'} else 'other'
+                raise RuntimeError(f'Вход подтверждён, но редактор vc.ru не открылся. Страница: {address.path} (режим {modal}).') from None
         confirm_blog(tab)
 
         fields = tab.locator(EDITABLE_FIELDS)

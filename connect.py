@@ -3,20 +3,11 @@
 import json
 import shutil
 import subprocess
-from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
-from vc_editor import BASE, launch
+from vc_editor import BASE, is_signed_in, launch
 
 REPO = 'proavitology-droid/telegram-vc-autopost'
-
-
-def is_signed_in(tab):
-    response = tab.goto(f'{BASE}/settings', wait_until='domcontentloaded')
-    address = urlsplit(tab.url)
-    return (response is not None and response.ok and address.hostname == 'vc.ru'
-            and (address.path == '/settings' or address.path.startswith('/settings/'))
-            and 'auth' not in parse_qs(address.query).get('modal', ()))
 
 
 def main():
