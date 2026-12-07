@@ -260,7 +260,13 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
                 element.innerText, element.title, element.getAttribute('aria-label'), element.getAttribute('placeholder')
             ]).filter(label => label && label.trim().length <= 120).map(label => label.trim())'''))
         before_labels = visible_labels()
+        body_text = set(tab.locator('body').inner_text().splitlines())
         publish.click()
+        changes = set(tab.locator('body').inner_text().splitlines()) - body_text
+        messages = [compact(line) for line in changes if 5 < len(line) < 180 and
+                    re.search(r'публикац|опубликоват|выберите|ошиб|подпис|подтверд|огранич|капч|репост|правил', line, re.I)]
+        if messages:
+            print(f'Отклик редактора: {messages[:12]}', flush=True)
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
             confirmation.wait_for(state='visible', timeout=3500)
