@@ -244,6 +244,12 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
 
         tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
         before_publish(draft_link(tab.url))
+        requests = []
+        def observe_write(response):
+            address = urlsplit(response.url)
+            if address.hostname in {'vc.ru', 'api.vc.ru'} and response.request.method in {'POST', 'PUT', 'PATCH'}:
+                requests.append(response)
+        tab.on('response', observe_write)
         publish.click()
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
@@ -260,6 +266,28 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
                        if re.fullmatch(r'\s*(?:опубликовать(?: в блог[е]?)?|подтвердить(?: публикацию)?|далее|продолжить|отмена|выбрать тему|готово)\s*', label, re.I)]
             address = urlsplit(tab.url)
             print(f'После нажатия: режим {parse_qs(address.query).get("modal", [])}, действия {actions}.')
+            for response in requests[-12:]:
+                path = urlsplit(response.url).path
+                if 'stats' in path:
+                    continue
+                detail = ''
+                if not response.ok or 'editor' in path or 'publish' in path:
+                    try:
+                        result = response.json()
+                        if isinstance(result, dict):
+                            errors = result.get('errors') or result.get('error') or result
+                            if isinstance(errors, list) and errors:
+                                errors = errors[0]
+                            if isinstance(errors, dict):
+                                messages = [str(errors[key])[:250] for key in ('code','message','description') if isinstance(errors.get(key), (str,int))]
+                                detail = ' '.join(messages)
+                    except (ValueError, RuntimeError):
+                        pass
+                print(f'Ответ vc.ru: {path} HTTP {response.status} {detail}')
+            notices = tab.locator('[role="alert"], [role="status"], [class*="toast"], [class*="Toast"], [class*="notification"]').filter(visible=True).all_inner_texts()
+            for notice in notices:
+                if len(compact(notice)) < 280 and re.search(r'публикац|ошиб|огранич|подпис|доступ', notice, re.I):
+                    print(f'Сообщение редактора: {compact(notice)}')
             raise RuntimeError('vc.ru не показал адрес публичной записи после нажатия.') from None
         published_url = article_link(tab.url)
         if not matches_article(published_url, post.id):
