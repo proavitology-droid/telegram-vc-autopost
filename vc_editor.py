@@ -250,6 +250,12 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
             if address.hostname in {'vc.ru', 'api.vc.ru'} and response.request.method in {'POST', 'PUT', 'PATCH'}:
                 requests.append(response)
         tab.on('response', observe_write)
+        control_selector = 'button:visible, [role="button"]:visible, [role="menuitem"]:visible, input:visible, label:visible'
+        def visible_labels():
+            return set(tab.locator(control_selector).evaluate_all('''controls => controls.flatMap(element => [
+                element.innerText, element.title, element.getAttribute('aria-label'), element.getAttribute('placeholder')
+            ]).filter(label => label && label.trim().length <= 120).map(label => label.trim())'''))
+        before_labels = visible_labels()
         publish.click()
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
@@ -266,6 +272,10 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
                        if re.fullmatch(r'\s*(?:опубликовать(?: в блог[е]?)?|подтвердить(?: публикацию)?|далее|продолжить|отмена|выбрать тему|готово)\s*', label, re.I)]
             address = urlsplit(tab.url)
             print(f'После нажатия: режим {parse_qs(address.query).get("modal", [])}, действия {actions}.')
+            print(f'Дополнительные действия: {sorted(visible_labels() - before_labels)[:35]}')
+            if publish.count() == 1:
+                toolbar = publish.evaluate('element => element.parentElement.parentElement.innerText')
+                print(f'Панель публикации: {compact(toolbar)[:450]}')
             for response in requests[-12:]:
                 path = urlsplit(response.url).path
                 if 'stats' in path:
