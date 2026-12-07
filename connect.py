@@ -4,10 +4,21 @@ import json
 import shutil
 import subprocess
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 from vc_editor import BASE, is_signed_in, launch
 
 REPO = 'proavitology-droid/telegram-vc-autopost'
+
+
+def verify_session(context):
+    check = context.new_page()
+    try:
+        return is_signed_in(check)
+    except BrowserError:
+        print('vc.ru отвечает медленно. Проверьте его в открытом Chrome и повторите проверку.')
+        return False
+    finally:
+        check.close()
 
 
 def main():
@@ -21,13 +32,16 @@ def main():
         browser = launch(p.chromium, headed=True)
         context = browser.new_context(locale='ru-RU')
         tab = context.new_page()
-        tab.goto(BASE, wait_until='domcontentloaded')
+        try:
+            tab.goto(BASE, wait_until='commit', timeout=12000)
+        except BrowserError:
+            print('Откройте https://vc.ru/ вручную в том окне Chrome, которое открыл скрипт.')
         while True:
+            tab.bring_to_front()
             input('Дождитесь, пока на vc.ru появится ваш профиль, затем нажмите Enter здесь. ')
-            if is_signed_in(tab):
+            if verify_session(context):
                 break
             print('Вход в vc.ru ещё не подтверждён. Завершите вход в открытом окне.')
-            tab.bring_to_front()
         state = context.storage_state()
         cookies = [cookie for cookie in state['cookies']
                    if cookie['domain'].lstrip('.') == 'vc.ru'
@@ -37,7 +51,7 @@ def main():
             raise SystemExit('Сессия vc.ru не найдена.')
         session = {'cookies': cookies, 'origins': origins}
         verification = browser.new_context(locale='ru-RU', storage_state=session)
-        if not is_signed_in(verification.new_page()):
+        if not verify_session(verification):
             raise SystemExit('Сессия vc.ru не открылась при повторной проверке.')
         verification.close()
         secret = json.dumps(session, ensure_ascii=False)
