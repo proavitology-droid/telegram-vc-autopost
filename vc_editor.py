@@ -244,29 +244,7 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
 
         tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
         before_publish(draft_link(tab.url))
-        requests = []
-        blocked = []
-        errors = []
-        def observe_write(response):
-            address = urlsplit(response.url)
-            if address.hostname in {'vc.ru', 'api.vc.ru'} and response.request.method in {'POST', 'PUT', 'PATCH'}:
-                requests.append(response)
-        tab.on('response', observe_write)
-        tab.on('requestfailed', lambda request: blocked.append((urlsplit(request.url).hostname, request.failure)))
-        tab.on('pageerror', lambda error: errors.append(str(error).splitlines()[0][:180]))
-        control_selector = 'button:visible, [role="button"]:visible, [role="menuitem"]:visible, input:visible, label:visible'
-        def visible_labels():
-            return set(tab.locator(control_selector).evaluate_all('''controls => controls.flatMap(element => [
-                element.innerText, element.title, element.getAttribute('aria-label'), element.getAttribute('placeholder')
-            ]).filter(label => label && label.trim().length <= 120).map(label => label.trim())'''))
-        before_labels = visible_labels()
-        body_text = set(tab.locator('body').inner_text().splitlines())
         publish.click()
-        changes = set(tab.locator('body').inner_text().splitlines()) - body_text
-        messages = [compact(line) for line in changes if 5 < len(line) < 180 and
-                    re.search(r'публикац|опубликоват|выберите|ошиб|подпис|подтверд|огранич|капч|репост|правил', line, re.I)]
-        if messages:
-            print(f'Отклик редактора: {messages[:12]}', flush=True)
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
             confirmation.wait_for(state='visible', timeout=3500)
@@ -277,41 +255,6 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
         try:
             tab.wait_for_url(lambda url: article_link(url) is not None, timeout=15000)
         except BrowserTimeout:
-            controls = tab.get_by_role('button').filter(visible=True).all_inner_texts()
-            actions = [compact(label)[:70] for label in controls
-                       if re.fullmatch(r'\s*(?:опубликовать(?: в блог[е]?)?|подтвердить(?: публикацию)?|далее|продолжить|отмена|выбрать тему|готово)\s*', label, re.I)]
-            address = urlsplit(tab.url)
-            print(f'После нажатия: режим {parse_qs(address.query).get("modal", [])}, действия {actions}.')
-            print(f'Дополнительные действия: {sorted(visible_labels() - before_labels)[:35]}')
-            if publish.count() == 1:
-                button = publish.evaluate('''element => ({tag: element.tagName, css: element.className,
-                    type: element.getAttribute('type'), disabled: element.getAttribute('disabled'),
-                    title: element.getAttribute('title'), busy: element.getAttribute('aria-busy'),
-                    parent: element.parentElement.className})''')
-                print(f'Кнопка публикации: {button}')
-            print(f'Ошибки страницы: {errors[:8]}, ошибки загрузки: {list(dict.fromkeys(blocked))[:12]}')
-            for response in requests[-12:]:
-                path = urlsplit(response.url).path
-                if 'stats' in path:
-                    continue
-                detail = ''
-                if not response.ok or 'editor' in path or 'publish' in path:
-                    try:
-                        result = response.json()
-                        if isinstance(result, dict):
-                            errors = result.get('errors') or result.get('error') or result
-                            if isinstance(errors, list) and errors:
-                                errors = errors[0]
-                            if isinstance(errors, dict):
-                                messages = [str(errors[key])[:250] for key in ('code','message','description') if isinstance(errors.get(key), (str,int))]
-                                detail = ' '.join(messages)
-                    except (ValueError, RuntimeError):
-                        pass
-                print(f'Ответ vc.ru: {path} HTTP {response.status} {detail}')
-            notices = tab.locator('[role="alert"], [role="status"], [class*="toast"], [class*="Toast"], [class*="notification"]').filter(visible=True).all_inner_texts()
-            for notice in notices:
-                if len(compact(notice)) < 280 and re.search(r'публикац|ошиб|огранич|подпис|доступ', notice, re.I):
-                    print(f'Сообщение редактора: {compact(notice)}')
             raise RuntimeError('vc.ru не показал адрес публичной записи после нажатия.') from None
         published_url = article_link(tab.url)
         if not matches_article(published_url, post.id):
