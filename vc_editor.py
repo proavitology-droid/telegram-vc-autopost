@@ -245,11 +245,15 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
         tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
         before_publish(draft_link(tab.url))
         requests = []
+        blocked = []
+        errors = []
         def observe_write(response):
             address = urlsplit(response.url)
             if address.hostname in {'vc.ru', 'api.vc.ru'} and response.request.method in {'POST', 'PUT', 'PATCH'}:
                 requests.append(response)
         tab.on('response', observe_write)
+        tab.on('requestfailed', lambda request: blocked.append((urlsplit(request.url).hostname, request.failure)))
+        tab.on('pageerror', lambda error: errors.append(str(error).splitlines()[0][:180]))
         control_selector = 'button:visible, [role="button"]:visible, [role="menuitem"]:visible, input:visible, label:visible'
         def visible_labels():
             return set(tab.locator(control_selector).evaluate_all('''controls => controls.flatMap(element => [
@@ -274,8 +278,12 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None):
             print(f'После нажатия: режим {parse_qs(address.query).get("modal", [])}, действия {actions}.')
             print(f'Дополнительные действия: {sorted(visible_labels() - before_labels)[:35]}')
             if publish.count() == 1:
-                toolbar = publish.evaluate('element => element.parentElement.parentElement.innerText')
-                print(f'Панель публикации: {compact(toolbar)[:450]}')
+                button = publish.evaluate('''element => ({tag: element.tagName, css: element.className,
+                    type: element.getAttribute('type'), disabled: element.getAttribute('disabled'),
+                    title: element.getAttribute('title'), busy: element.getAttribute('aria-busy'),
+                    parent: element.parentElement.className})''')
+                print(f'Кнопка публикации: {button}')
+            print(f'Ошибки страницы: {errors[:8]}, ошибки загрузки: {list(dict.fromkeys(blocked))[:12]}')
             for response in requests[-12:]:
                 path = urlsplit(response.url).path
                 if 'stats' in path:
