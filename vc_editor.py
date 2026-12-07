@@ -174,18 +174,20 @@ def paste_photo(tab, title, url):
                    && img.getClientRects().length > 0)''', arg=before, timeout=16000)
 
 
-def edit_post(post, storage_state, before_publish=None):
+def edit_post(post, storage_state, before_publish=None, resume_draft=None):
     """Save a draft or publish it after persisting the retry marker."""
     with sync_playwright() as p:
         browser = launch(p.chromium)
         context = browser.new_context(storage_state=json.loads(storage_state), locale='ru-RU')
         tab = context.new_page()
         tab.set_default_timeout(9000)
-        tab.goto(EDITOR, wait_until='domcontentloaded', timeout=16000)
+        tab.goto(resume_draft or EDITOR, wait_until='domcontentloaded', timeout=16000)
         editor_fields = f'{TITLE_FIELDS}, {EDITABLE_FIELDS}'
         try:
             tab.wait_for_selector(editor_fields, timeout=10000)
         except BrowserTimeout:
+            if resume_draft:
+                raise RuntimeError('Не удалось открыть сохранённый черновик для повтора.') from None
             account = context.new_page()
             signed_in = is_signed_in(account)
             account.close()
@@ -203,22 +205,23 @@ def edit_post(post, storage_state, before_publish=None):
                 raise RuntimeError(f'Вход подтверждён, но редактор vc.ru не открылся. Страница: {address.path} (режим {modal}).') from None
         confirm_blog(tab)
 
-        fields = tab.locator(EDITABLE_FIELDS)
-        title = tab.locator(TITLE_FIELDS).filter(visible=True)
-        body = fields.first
-        if title.count() == 0 and fields.count() >= 2:
-            title = fields.first
-            body = fields.nth(1)
-        elif title.count() == 1 and title.evaluate('(element) => element.isContentEditable'):
-            body = fields.nth(1)
-        if title.count() != 1:
-            raise RuntimeError('Не удалось определить поле заголовка vc.ru.')
-        title.fill(post.title)
-        if body.count() == 0:
-            title.press('Enter')
-        paste_text(context, tab, body, post)
-        for photo in reversed(post.photos):
-            paste_photo(tab, title, photo)
+        if not resume_draft:
+            fields = tab.locator(EDITABLE_FIELDS)
+            title = tab.locator(TITLE_FIELDS).filter(visible=True)
+            body = fields.first
+            if title.count() == 0 and fields.count() >= 2:
+                title = fields.first
+                body = fields.nth(1)
+            elif title.count() == 1 and title.evaluate('(element) => element.isContentEditable'):
+                body = fields.nth(1)
+            if title.count() != 1:
+                raise RuntimeError('Не удалось определить поле заголовка vc.ru.')
+            title.fill(post.title)
+            if body.count() == 0:
+                title.press('Enter')
+            paste_text(context, tab, body, post)
+            for photo in reversed(post.photos):
+                paste_photo(tab, title, photo)
         source = tab.get_by_role('link', name='Оригинал в Telegram')
         expect(source.first).to_have_attribute('href', post.source)
 
@@ -239,15 +242,25 @@ def edit_post(post, storage_state, before_publish=None):
                 raise RuntimeError('После открытия черновика текст записи не подтвердился.')
             return saved_draft
 
-        before_publish()
+        tab.wait_for_url(lambda url: draft_link(url) is not None, timeout=15000)
+        before_publish(draft_link(tab.url))
         publish.click()
         confirmation = tab.get_by_role('dialog').get_by_role('button', name='Опубликовать', exact=True)
         try:
-            confirmation.wait_for(state='visible', timeout=2000)
+            confirmation.wait_for(state='visible', timeout=3500)
             confirmation.click()
         except BrowserTimeout:
-            pass
-        tab.wait_for_url(lambda url: article_link(url) is not None, timeout=15000)
+            if publish.count() == 2:
+                publish.last.click()
+        try:
+            tab.wait_for_url(lambda url: article_link(url) is not None, timeout=15000)
+        except BrowserTimeout:
+            controls = tab.get_by_role('button').filter(visible=True).all_inner_texts()
+            actions = [compact(label)[:70] for label in controls
+                       if re.fullmatch(r'\s*(?:опубликовать(?: в блог[е]?)?|подтвердить(?: публикацию)?|далее|продолжить|отмена|выбрать тему|готово)\s*', label, re.I)]
+            address = urlsplit(tab.url)
+            print(f'После нажатия: режим {parse_qs(address.query).get("modal", [])}, действия {actions}.')
+            raise RuntimeError('vc.ru не показал адрес публичной записи после нажатия.') from None
         published_url = article_link(tab.url)
         if not matches_article(published_url, post.id):
             raise RuntimeError('Получена ссылка, но статья пока не подтверждена в открытом блоге.')

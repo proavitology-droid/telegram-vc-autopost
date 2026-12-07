@@ -12,6 +12,7 @@ on:
           - draft
           - initialize
           - publish
+          - retry_pending
   schedule:
     - cron: '17 * * * *'
 
@@ -37,7 +38,7 @@ jobs:
       - name: Read Telegram and update the queue
         if: github.event_name == 'workflow_dispatch' || hashFiles('state.json') != ''
         env:
-          VC_STORAGE_STATE: ${{ (inputs.mode == 'draft' || inputs.mode == 'publish' || github.event_name == 'schedule') && secrets.VC_STORAGE_STATE || '' }}
+          VC_STORAGE_STATE: ${{ (inputs.mode == 'draft' || inputs.mode == 'publish' || inputs.mode == 'retry_pending' || github.event_name == 'schedule') && secrets.VC_STORAGE_STATE || '' }}
           MODE: ${{ github.event_name == 'schedule' && 'publish' || inputs.mode }}
         run: |
           git config user.name 'github-actions[bot]'

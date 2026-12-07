@@ -49,6 +49,7 @@ def run(mode):
         print(f'Записи после Telegram #{newest} попадут в очередь.')
         return
 
+    resume_draft = None
     if mode == 'draft':
         post = next((p for p in reversed(page()) if p.text and not p.needs_review), None)
         if not post:
@@ -64,10 +65,14 @@ def run(mode):
         if pending:
             from vc_editor import find_publication
             url = find_publication(pending['id'], pending['title'])
-            if not url:
+            if url:
+                record_publication(state, pending['id'], url)
+                return
+            if mode != 'retry_pending':
                 raise RuntimeError(f'Проверьте в блоге запись Telegram #{pending["id"]} перед повтором.')
-            record_publication(state, pending['id'], url)
-            return
+            resume_draft = pending.get('draft_url')
+        elif mode == 'retry_pending':
+            raise RuntimeError('Нет публикации, ожидающей подтверждения.')
         posts = since(state['cursor'])
         if publish_from:
             cursor = state['cursor']
@@ -85,6 +90,8 @@ def run(mode):
             print('Новых записей нет.')
             return
         post = posts[0]
+        if pending and post.id != pending['id']:
+            raise RuntimeError('Запись для повтора не совпала с очередью Telegram.')
         if post.needs_review:
             state['cursor'] = post.id
             state.setdefault('review', []).append(post.source)
@@ -100,16 +107,20 @@ def run(mode):
         print(f'Черновик для проверки: {draft_url}')
         return
 
-    def before_publish():
-        state['pending'] = {'id': post.id, 'title': post.title}
-        save_state(state)
+    def before_publish(draft_url):
+        pending = {'id': post.id, 'title': post.title}
+        if draft_url:
+            pending['draft_url'] = draft_url
+        if pending != state['pending']:
+            state['pending'] = pending
+            save_state(state)
 
-    url = edit_post(post, storage_state, before_publish=before_publish)
+    url = edit_post(post, storage_state, before_publish=before_publish, resume_draft=resume_draft)
     record_publication(state, post.id, url)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['check', 'initialize', 'draft', 'publish'])
+    parser.add_argument('mode', choices=['check', 'initialize', 'draft', 'publish', 'retry_pending'])
     arguments = parser.parse_args()
     run(arguments.mode)
