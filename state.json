@@ -1,13 +1,9 @@
 {
-  "cursor": 621,
-  "pending": {
-    "id": 624,
-    "title": "Когда мы научили ученицу отстаивать свои границы, но немного перестарались 😂",
-    "draft_url": "https://vc.ru/?modal=editor&action=edit&id=3308485"
-  },
+  "cursor": 624,
+  "pending": null,
   "publish_from": "2026-12-06T00:00:00+04:00",
   "last_publication": {
-    "telegram_id": 621,
-    "vc_url": "https://vc.ru/id795193/3303304-chemu-vy-nauchites-na-kurse-chast-3"
+    "telegram_id": 624,
+    "vc_url": "https://vc.ru/id795193/3308485-kogda-my-nauchili-uchenicu-otstaivat-svoi-granicy-no-nemnogo-perestaralis"
   }
 }
