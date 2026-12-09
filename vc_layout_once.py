@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from bs4 import BeautifulSoup
 from playwright.sync_api import expect, sync_playwright
 
-from vc_editor import BASE, confirm_blog, launch
+from vc_editor import BASE, confirm_blog, is_signed_in, launch
 from telegram_feed import download
 from vc_layout_format import format_post
 
@@ -148,6 +148,18 @@ def main():
     with sync_playwright() as p:
         browser = launch(p.chromium)
         context = browser.new_context(storage_state=json.loads(os.environ['VC_STORAGE_STATE']), locale='ru-RU')
+        if mode == 'status':
+            tab = context.new_page()
+            print(f'Account settings permit access: {is_signed_in(tab)}', flush=True)
+            status_notices = re.compile(r'заблокир|ограничен|поддержк|аккаунт|заморож|нет доступа|доступ запрещ[её]н|не найден', re.I)
+            for route in ('/id795193', f'/?modal=editor&action=edit&id={ids[0]}'):
+                response = tab.goto(BASE + route, wait_until='domcontentloaded', timeout=18000)
+                tab.wait_for_timeout(1800)
+                notices = [line.strip() for line in tab.locator('body').inner_text().splitlines()
+                           if 5 < len(line.strip()) < 150 and status_notices.search(line)]
+                print(f'Account page HTTP {response.status}: {notices[-12:]}', flush=True)
+                print(f'Visible post editor: {tab.locator(".editor .ce-redactor:visible").count() == 1}', flush=True)
+            return
         for post_id in ids:
             tab = context.new_page()
             try:
