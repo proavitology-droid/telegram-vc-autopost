@@ -1,0 +1,30 @@
+name: Format existing vc.ru posts
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [inspect, apply]
+        default: inspect
+      ids:
+        type: string
+        required: true
+concurrency:
+  group: telegram-vc-autopost
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install editor dependencies
+        run: python3 -m pip install -q -r requirements.txt
+      - name: Check or format published posts
+        env:
+          VC_STORAGE_STATE: ${{ secrets.VC_STORAGE_STATE }}
+          LAYOUT_MODE: ${{ inputs.mode }}
+          LAYOUT_IDS: ${{ inputs.ids }}
+        run: python3 vc_layout_once.py
