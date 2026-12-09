@@ -256,7 +256,8 @@ def edit_post(post, storage_state, before_publish=None, resume_draft=None, repai
 
         publish = tab.get_by_role('button', name='Опубликовать', exact=True).filter(visible=True)
         expect(publish).to_have_count(1)
-        expect(publish).to_be_enabled()
+        # The control is disabled while the editor autosaves the latest blocks.
+        expect(publish).to_be_enabled(timeout=24000)
         if before_publish is None:
             save_button = tab.get_by_role('button', name=re.compile(r'^Сохранить( черновик)?$', re.I)).filter(visible=True)
             if save_button.count() == 1:

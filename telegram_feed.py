@@ -134,19 +134,22 @@ def parse_page(raw_html):
         if post_id == 621:
             title = 'Чему вы научитесь на курсе. Часть 3'
         photos = []
-        for photo in message.select('.tgme_widget_message_photo_wrap'):
+        video = message.select_one('.tgme_widget_message_video_player, video')
+        for photo in message.select('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb'):
             match = PHOTO_URL.search(photo.get('style', ''))
             if match:
                 photos.append(match.group(1))
         needs_review = bool(message.select_one(
-            '.tgme_widget_message_video, .tgme_widget_message_document, .tgme_widget_message_voice,'
+            '.tgme_widget_message_document, .tgme_widget_message_voice,'
             ' .tgme_widget_message_poll, .tgme_widget_message_forwarded_from,'
             ' .tgme_widget_message_sticker, .tgme_widget_message_unsupported'
         ))
         source = f'{POST_ROOT}{post_id}'
-        markup = f'{text_markup}<p><a href="{html.escape(source)}">Оригинал в Telegram</a></p>'
-        posts.append(Post(post_id, title or 'Публикация из Telegram', body, markup,
-                          tuple(dict.fromkeys(photos)), needs_review or not (title or photos), published_at))
+        video_note = ' (видео)' if video else ''
+        markup = f'{text_markup}<p><a href="{html.escape(source)}">Оригинал в Telegram</a>{video_note}</p>'
+        default_title = 'Видео из Telegram' if video else 'Публикация из Telegram'
+        posts.append(Post(post_id, title or default_title, body, markup,
+                          tuple(dict.fromkeys(photos)), needs_review or not (title or photos or video), published_at))
     return sorted(posts, key=lambda post: post.id)
 
 
